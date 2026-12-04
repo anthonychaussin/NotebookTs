@@ -1,8 +1,22 @@
-import hljs from 'highlight.js/lib/core';
 import katex from 'katex';
-import {UI_ADAPTER} from './Cell';
+import {uiClass} from './Cell';
+import {highlightCode} from './highlight';
 import {UILibrary} from './Notebook';
 import Convert from 'ansi-to-html';
+
+function asJoinedText(value?: string[] | string): string {
+	if (value == null) {
+		return '';
+	}
+	return typeof value === 'string' ? value : value.join('');
+}
+
+function asTextList(value?: string[] | string): string[] {
+	if (value == null) {
+		return [];
+	}
+	return typeof value === 'string' ? [value] : value;
+}
 
 export abstract class CellOutput {
 	public output_type!: 'execute_result' | 'stream' | 'display_data' | 'error' | 'pyout' | 'pyerr';
@@ -10,7 +24,7 @@ export abstract class CellOutput {
 	public abstract render(ui: UILibrary, language?: string): string;
 
 	public getLatexRender(ui: UILibrary, latex: string[]): string {
-		return `<pre class="output-result ${UI_ADAPTER[ui]?.['out-result'] ?? ''}">${katex.renderToString(latex.join('')
+		return `<pre class="output-result ${uiClass(ui, 'out-result')}">${katex.renderToString(latex.join('')
 		                                                                                                       .trim()
 		                                                                                                       .replace(/(?<=(?:begin|end){)([a-z]+)/gm, 'aligned'), {
 			                                                                                                  throwOnError: false,
@@ -24,14 +38,14 @@ export abstract class CellOutput {
 	}
 
 	public getImgRender(extension: string, base64: string): string {
-		return `<img src="data:image/${extension};base64, ${base64}" alt="code result img">`;
+		return `<img src="data:image/${extension};base64,${base64.trim()}" alt="Notebook output image" loading="lazy">`;
 	}
 }
 
 export class CellOutputStream extends CellOutput {
 	public output_type!: 'stream';
 	public name!: 'stdout' | 'stderr';
-	public text!: string[];
+	public text!: string[] | string;
 	public metadata?: CellOutputMetadata;
 
 	constructor(c: any) {
@@ -39,8 +53,9 @@ export class CellOutputStream extends CellOutput {
 		Object.assign(this, c);
 	}
 
-	public render(ui: UILibrary, language?: string): string {
-		return `<pre class="output-stream ${UI_ADAPTER[ui]?.['out-stream'] ?? ''}">${hljs.highlight(this.text?.join(''), {language: 'bash'}).value}</pre>`;
+	public render(ui: UILibrary, _language?: string): string {
+		const streamClass = this.name === 'stderr' ? 'output-stream stderr' : 'output-stream';
+		return `<pre class="${streamClass} ${uiClass(ui, 'out-stream')}">${highlightCode(asJoinedText(this.text), 'bash')}</pre>`;
 	}
 }
 
@@ -57,9 +72,13 @@ export class CellOutputError extends CellOutput {
 		Object.assign(this, c);
 	}
 
-	public render(ui: UILibrary, language?: string): string {
-		return `<pre class="output-error ${UI_ADAPTER[ui]?.['out-error'] ?? ''}">${this.ename}: ${this.evalue}</pre>
-						<pre class="output-error ${UI_ADAPTER[ui]?.['out-error'] ?? ''}">${this.getHtmlRender(this.traceback?.map(h => this.convert.toHtml(h))?.join('<br>'))}</pre>`;
+	public render(ui: UILibrary, _language?: string): string {
+		const traceback = this.traceback
+			?.map(line => this.convert.toHtml(line))
+			?.join('<br>') ?? '';
+
+		return `<pre class="output-error ${uiClass(ui, 'out-error')}">${this.ename}: ${this.evalue}</pre>
+						<pre class="output-error traceback ${uiClass(ui, 'out-error')}">${traceback}</pre>`;
 	}
 }
 
@@ -69,6 +88,7 @@ export class CellOutputData extends CellOutput {
 		'text/plain'?: string[]|string;
 		'text/html'?: string[]|string;
 		'image/png'?: string[]|string;
+		'image/jpeg'?: string[]|string;
 		'application/json'?: [{json: string}],
 	};
 	public png?: string;
@@ -81,39 +101,40 @@ export class CellOutputData extends CellOutput {
 		Object.assign(this, c);
 	}
 
-	public render(ui: UILibrary, language?: string): string {
+	public render(ui: UILibrary, _language?: string): string {
 		if (this.png) {
 			return this.getImgRender('png', this.png);
-		} else if (this.jpeg) {
+		}
+		if (this.jpeg) {
 			return this.getImgRender('jpeg', this.jpeg);
-		} else if (this.latex) {
+		}
+		if (this.latex) {
 			return this.getLatexRender(ui, this.latex);
 		}
 
-		let display_data = this.data ?? {};
+		const display_data = this.data ?? {};
 		let disp_result = '';
-		if (display_data['text/html']) {
-			if(typeof display_data['text/html'] === 'string') {
-				disp_result += this.getHtmlRender(display_data['text/html']);
-			} else {
-				disp_result += this.getHtmlRender(display_data['text/html'].join(''));
-			}
 
+		if (display_data['text/html']) {
+			disp_result += this.getHtmlRender(asJoinedText(display_data['text/html']));
 		}
+
 		if (display_data['image/png']) {
-			if(typeof display_data['image/png'] === 'string') {
-				disp_result += this.getImgRender('png', display_data['image/png']);
-			} else {
-				disp_result += display_data['image/png'].map(d => this.getImgRender('png', d));
-			}
+			disp_result += asTextList(display_data['image/png'])
+				.map(d => this.getImgRender('png', d))
+				.join('');
 		}
+
+		if (display_data['image/jpeg']) {
+			disp_result += asTextList(display_data['image/jpeg'])
+				.map(d => this.getImgRender('jpeg', d))
+				.join('');
+		}
+
 		if (display_data['text/plain'] && !disp_result) {
-			if(typeof display_data['text/plain'] === 'string') {
-				disp_result = `<pre class="output-result ${UI_ADAPTER[ui]?.['out-result'] ?? ''}">${hljs.highlight(display_data['text/plain'], {language: 'plaintext'}).value}</pre>`;
-			} else {
-				disp_result = `<pre class="output-result ${UI_ADAPTER[ui]?.['out-result'] ?? ''}">${hljs.highlight(display_data['text/plain'].join(''), {language: 'plaintext'}).value}</pre>`;
-			}
+			disp_result = `<pre class="output-result ${uiClass(ui, 'out-result')}">${highlightCode(asJoinedText(display_data['text/plain']), 'plaintext')}</pre>`;
 		}
+
 		return disp_result;
 	}
 }
@@ -122,9 +143,10 @@ export class CellOutputExecResult extends CellOutput {
 	public output_type!: 'execute_result';
 	public execution_count?: number;
 	public data?: {
-		'text/plain'?: string[];
-		'text/html'?: string[];
-		'image/png'?: string[];
+		'text/plain'?: string[]|string;
+		'text/html'?: string[]|string;
+		'image/png'?: string[]|string;
+		'image/jpeg'?: string[]|string;
 		'application/json'?: [{json: string}],
 	};
 	public metadata?: CellOutputMetadata;
@@ -134,17 +156,28 @@ export class CellOutputExecResult extends CellOutput {
 		Object.assign(this, c);
 	}
 
-	public render(ui: UILibrary, language?: string): string {
+	public render(ui: UILibrary, _language?: string): string {
 		const execute_result = this.data ?? {};
 		let exe_result = '';
+
 		if (execute_result['text/html']) {
-			exe_result = this.getHtmlRender(execute_result['text/html'].join(''));
+			exe_result = this.getHtmlRender(asJoinedText(execute_result['text/html']));
 		} else if (execute_result['text/plain']) {
-			exe_result = `<pre class="output-result ${UI_ADAPTER[ui]?.['out-result'] ?? ''}">${hljs.highlight(execute_result['text/plain'].join(''), {language: 'bash'}).value}</pre>`;
+			exe_result = `<pre class="output-result ${uiClass(ui, 'out-result')}">${highlightCode(asJoinedText(execute_result['text/plain']), 'plaintext')}</pre>`;
 		}
+
 		if (execute_result['image/png']) {
-			exe_result += execute_result['image/png'].map(d => this.getImgRender('png', d));
+			exe_result += asTextList(execute_result['image/png'])
+				.map(d => this.getImgRender('png', d))
+				.join('');
 		}
+
+		if (execute_result['image/jpeg']) {
+			exe_result += asTextList(execute_result['image/jpeg'])
+				.map(d => this.getImgRender('jpeg', d))
+				.join('');
+		}
+
 		return exe_result;
 	}
 }
@@ -169,20 +202,20 @@ export class CellPyOutputExecResult extends CellOutput {
 		}
 	}
 
-	public render(ui: UILibrary, language?: string): string {
+	public render(ui: UILibrary, _language?: string): string {
 		switch (true) {
 			case !!this.png:
-				return this.getImgRender('png', this.png);
+				return this.getImgRender('png', this.png!);
 			case !!this.jpeg:
-				return this.getImgRender('jpeg', this.jpeg);
+				return this.getImgRender('jpeg', this.jpeg!);
 			case !!this.html:
-				return this.getHtmlRender(this.html.join(''));
+				return this.getHtmlRender(this.html!.join(''));
 			case !!this.svg:
-				return this.svg.join('');
+				return this.svg!.join('');
 			case !!this.latex:
-				return this.getLatexRender(ui, this.latex);
+				return this.getLatexRender(ui, this.latex!);
 			default:
-				return `<pre class="output-result ${UI_ADAPTER[ui]?.['out-result'] ?? ''}">${hljs.highlight(this.text.join(''), {language: 'python'}).value}</pre>`;
+				return `<pre class="output-result ${uiClass(ui, 'out-result')}">${highlightCode(this.text.join(''), 'python')}</pre>`;
 		}
 	}
 }
@@ -205,8 +238,9 @@ export class CellPyOutputExecError extends CellOutput {
 		}
 	}
 
-	public render(ui: UILibrary, language?: string): string {
-		return `<h3>${this.ename}</h3><pre class="output-result ${UI_ADAPTER[ui]?.['out-result'] ?? ''}">${hljs.highlight(this.traceback.join(''), {language: 'python'}).value}</pre>`;
+	public render(ui: UILibrary, _language?: string): string {
+		return `<h3 class="output-error ${uiClass(ui, 'out-error')}">${this.ename ?? 'Error'}</h3>
+						<pre class="output-error traceback ${uiClass(ui, 'out-result')}">${highlightCode(this.traceback.join('\n'), 'python')}</pre>`;
 	}
 }
 

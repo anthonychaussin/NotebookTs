@@ -1,4 +1,3 @@
-import hljs from 'highlight.js';
 import {micromark} from 'micromark'
 import {
 	CellOutput,
@@ -9,11 +8,14 @@ import {
 	CellPyOutputExecError,
 	CellPyOutputExecResult
 } from './CellOutput';
+import {highlightCode} from './highlight';
 import {UILibrary} from './Notebook';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 import { math, mathHtml } from 'micromark-extension-math';
 
-export const UI_ADAPTER: any = {
+export type UIAdapterClasses = Record<string, string>;
+
+export const UI_ADAPTER: Record<Exclude<UILibrary, 'none'>, UIAdapterClasses> = {
 	'tailwind': {
 		'cell-content': 'rounded flex mb-1.5',
 		'input-code': 'overflow-auto border border-[#999] rounded m-0',
@@ -45,11 +47,18 @@ export const UI_ADAPTER: any = {
 	}
 };
 
+export function uiClass(ui: UILibrary, key: string): string {
+	if (ui === 'none') {
+		return '';
+	}
+	return UI_ADAPTER[ui]?.[key] ?? '';
+}
+
 export class Cell {
 	public cell_type!: 'markdown' | 'code' | 'raw';
 	public source!: string[] | string;
 	public input!: string[] | string;
-	public metadata?: CellMetadata;
+	public metadata?: Partial<CellMetadata>;
 
 	constructor(c: any) {
 		Object.assign(this, c);
@@ -93,7 +102,7 @@ export class MarkdownCell extends Cell {
 	public outputs: string[];
 
 	private static markOption = ({
-			extensions: [math(), gfm()], 
+			extensions: [math(), gfm()],
 			htmlExtensions: [mathHtml(), gfmHtml()],
 			allowDangerousHtml: true
 		});
@@ -125,9 +134,9 @@ export class MarkdownCell extends Cell {
 	}
 
 	public render(ui: UILibrary) {
-		return `<div class="cell-content ${UI_ADAPTER[ui]?.['cell-content'] ?? ''}">
-						<div class="prompt in-prompt ${UI_ADAPTER[ui]?.['prompt'] ?? ''}"></div>
-						<div class="markdown ${UI_ADAPTER[ui]?.['markdown'] ?? ''}">${MarkdownCell.renderMarkdown(this.getStringSource())}</div></div>`;
+		return `<div class="cell-content ${uiClass(ui, 'cell-content')}">
+						<div class="prompt in-prompt ${uiClass(ui, 'prompt')}"></div>
+						<div class="markdown ${uiClass(ui, 'markdown')}">${MarkdownCell.renderMarkdown(this.getStringSource())}</div></div>`;
 	}
 }
 
@@ -143,33 +152,32 @@ export class CodeCell extends Cell {
 		if (this.prompt_number) {
 			this.execution_count = this.prompt_number;
 		}
-		this.outputs = c.outputs.map(this.findOutputType);
+		this.outputs = (c.outputs ?? []).map((output: any) => this.findOutputType(output));
 	}
 
 	public render(ui: UILibrary, language?: string): string {
-		if ((this.outputs?.length ?? 0) + this.source.length === 0) {
+		const source = this.getStringSource();
+		if ((this.outputs?.length ?? 0) === 0 && source.length === 0) {
 			return '';
 		}
 
-		if (this.metadata!.executionInfo) {
-			this.execution_count = 1;
+		if (this.metadata?.executionInfo) {
+			this.execution_count = this.execution_count ?? 1;
 		}
 
-		let parsedCode = (this.metadata?.language || language) ?
-		                 hljs.highlight(this.getStringSource(), {language: (this.metadata?.language ?? language)!}).value :
-		                 hljs.highlightAuto(this.getStringSource()).value;
+		const parsedCode = highlightCode(source, this.metadata?.language || language);
 		const output = this.outputs.map(o => o.render(ui, this.metadata?.language ?? language)).join('\n');
 
-		return `<div class="cell-content ${UI_ADAPTER[ui]?.['cell-content'] ?? ''}">
-    <div class="prompt in-prompt ${UI_ADAPTER[ui]?.['prompt'] ?? ''}">In&nbsp;[${this.execution_count ?? '&nbsp;'}]:</div>
-    <div class="in code-row ${UI_ADAPTER[ui]?.['code-row'] ?? ''}">
-      <pre class="input-code ${UI_ADAPTER[ui]?.['input-code'] ?? ''}"><code class="hljs">${parsedCode}</code></pre>
+		return `<div class="cell-content ${uiClass(ui, 'cell-content')}">
+    <div class="prompt in-prompt ${uiClass(ui, 'prompt')}">In&nbsp;[${this.execution_count ?? '&nbsp;'}]:</div>
+    <div class="in code-row ${uiClass(ui, 'code-row')}">
+      <pre class="input-code ${uiClass(ui, 'input-code')}"><code class="hljs">${parsedCode}</code></pre>
     </div>
   </div>
     ${output ? `
-	<div class="cell-content ${UI_ADAPTER[ui]?.['cell-content'] ?? ''}">
-		<div class="prompt out-prompt ${UI_ADAPTER[ui]?.['prompt'] ?? ''}">Out&nbsp;[${this.execution_count ?? '&nbsp;'}]:</div>
-    <div class="out code-row ${UI_ADAPTER[ui]?.['out-code-row'] ?? ''}"><div class="outputs">${output}</div></div>
+	<div class="cell-content ${uiClass(ui, 'cell-content')}">
+		<div class="prompt out-prompt ${uiClass(ui, 'prompt')}">Out&nbsp;[${this.execution_count ?? '&nbsp;'}]:</div>
+    <div class="out code-row ${uiClass(ui, 'out-code-row')}"><div class="outputs">${output}</div></div>
   </div>` : ''}`;
 	}
 }
@@ -181,6 +189,26 @@ export class RawCell extends Cell {
 		super(c);
 		Object.assign(this, c);
 	}
+
+	public render(ui: UILibrary): string {
+		const source = this.getStringSource();
+		if (!source) {
+			return '';
+		}
+
+		return `<div class="cell-content ${uiClass(ui, 'cell-content')}">
+						<div class="prompt in-prompt ${uiClass(ui, 'prompt')}"></div>
+						<pre class="raw-source ${uiClass(ui, 'input-code')}"><code>${escapeHtml(source)}</code></pre>
+					</div>`;
+	}
+}
+
+function escapeHtml(value: string): string {
+	return value
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;');
 }
 
 export interface CellMetadata {
