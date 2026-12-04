@@ -98,13 +98,4 @@ jobs:
         run: npm run build
 
       - name: Publish to npm via Trusted Publishing
-        run: |
-          echo "npm=$(npm -v) node=$(node -v)"
-          echo "ACTIONS_ID_TOKEN_REQUEST_URL set: ${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
-          # Strip any leftover _authToken line that would block OIDC (setup-node quirk).
-          NPMRC="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
-          if [ -f "$NPMRC" ]; then
-            sed -i '/_authToken/d' "$NPMRC"
-            echo "npmrc after strip:"; cat "$NPMRC" || true
-          fi
-          npm publish --provenance --access public
+        run: npm publish --provenance --access public
