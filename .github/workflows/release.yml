@@ -19,10 +19,10 @@ jobs:
       npm-exists: ${{ steps.check_npm.outputs.exists }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
@@ -63,14 +63,14 @@ jobs:
       id-token: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
-          # Do not set registry-url: it injects a dummy NODE_AUTH_TOKEN
-          # that blocks OIDC Trusted Publishing.
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
 
       - name: Ensure modern npm for Trusted Publishing
         run: npm install -g npm@latest
@@ -98,7 +98,4 @@ jobs:
         run: npm run build
 
       - name: Publish to npm via Trusted Publishing
-        run: |
-          rm -f .npmrc "$HOME/.npmrc"
-          unset NODE_AUTH_TOKEN
-          npm publish
+        run: npm publish
