@@ -5,6 +5,7 @@
     "moduleResolution": "bundler",
     "esModuleInterop": true,
     "strict": true,
+    "rootDir": "src",
     "outDir": "dist",
     "declaration": true
   },
