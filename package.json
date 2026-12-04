@@ -8,7 +8,7 @@
     "url": "git+https://github.com/anthonychaussin/NotebookTs.git"
   },
   "homepage": "https://github.com/anthonychaussin/NotebookTs/blob/master/README.md",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
@@ -36,21 +36,24 @@
   "publishConfig": {
     "access": "public"
   },
+  "overrides": {
+    "katex": "^0.19.1"
+  },
   "dependencies": {
     "ansi-to-html": "^0.7.2",
-    "highlight.js": "^11.11.1",
-    "katex": "^0.16.25",
-    "micromark": "^4.0.2",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.19.1",
+    "micromark": "^4.0.3",
     "micromark-extension-gfm": "^3.0.0",
     "micromark-extension-math": "^3.1.0"
   },
   "devDependencies": {
-    "@testing-library/dom": "^10.4.0",
-    "@types/node": "^25.0.2",
-    "jsdom": "^28.0.0",
+    "@testing-library/dom": "^10.4.2",
+    "@types/node": "^25.9.12",
+    "jsdom": "^28.1.0",
     "typescript": "^5.8.3",
-    "vite": "^7.0.4",
-    "vitest": "^4.0.8"
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
   },
   "keywords": [
     "jupyter",

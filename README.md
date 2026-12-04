@@ -103,8 +103,10 @@ npm run build
 ```
 ---
 
-## 🛠️ Coming soon (ideas)
+## 🛠️ Notes
 
+- Les sorties HTML sont isolées dans un `iframe` sandboxed.
+- Le highlighting charge un sous-ensemble de langages Jupyter courants (Python, JS/TS, R, Julia, SQL, Bash…) pour limiter la taille du bundle.
 
 ---
 
