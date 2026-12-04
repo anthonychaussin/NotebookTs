@@ -10,53 +10,7 @@ permissions:
   id-token: write
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.pkg.outputs.version }}
-      tag: ${{ steps.pkg.outputs.tag }}
-      tag-exists: ${{ steps.check_tag.outputs.exists }}
-      npm-exists: ${{ steps.check_npm.outputs.exists }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-
-      - name: Ensure modern npm for Trusted Publishing
-        run: npm install -g npm@latest
-
-      - name: Get version from package.json
-        id: pkg
-        run: |
-          VERSION=$(node -e "console.log(require('./package.json').version)")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Check if tag already exists
-        id: check_tag
-        run: |
-          if git ls-remote --tags origin "${{ steps.pkg.outputs.tag }}" | grep -q "${{ steps.pkg.outputs.tag }}"; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check if version already exists on npm
-        id: check_npm
-        run: |
-          if npm view "notebook-viewer-ts@${{ steps.pkg.outputs.version }}" version >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
   publish:
-    needs: release
-    if: needs.release.outputs.npm-exists != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -75,27 +29,80 @@ jobs:
       - name: Ensure modern npm for Trusted Publishing
         run: npm install -g npm@latest
 
+      - name: Show publish identity claims
+        run: |
+          set -euo pipefail
+          echo "github.repository=${{ github.repository }}"
+          echo "github.workflow=${{ github.workflow }}"
+          echo "github.workflow_ref=${{ github.workflow_ref }}"
+          echo "npm=$(npm -v) node=$(node -v)"
+          echo "package.json repository.url=$(node -p "require('./package.json').repository.url")"
+          echo "package.json version=$(node -p "require('./package.json').version")"
+
+          TOKEN=$(curl -fsSL \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" \
+            | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).value")
+
+          echo "OIDC claims:"
+          node -e "
+            const t = process.argv[1].split('.')[1];
+            const json = Buffer.from(t.replace(/-/g,'+').replace(/_/g,'/'), 'base64').toString();
+            console.log(json);
+          " "$TOKEN"
+
+          echo "npm OIDC exchange response:"
+          curl -sS -D - -o /tmp/npm-oidc-body.json \
+            -X POST "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/notebook-viewer-ts" \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "Accept: application/json" || true
+          echo
+          cat /tmp/npm-oidc-body.json || true
+          echo
+
       - name: Install dependencies
         run: npm ci
 
+      - name: Resolve version state
+        id: meta
+        run: |
+          VERSION=$(node -e "console.log(require('./package.json').version)")
+          TAG="v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          if git ls-remote --tags origin "$TAG" | grep -q "$TAG"; then
+            echo "tag-exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag-exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if npm view "notebook-viewer-ts@$VERSION" version >/dev/null 2>&1; then
+            echo "npm-exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "npm-exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create Git tag
-        if: needs.release.outputs.tag-exists != 'true'
+        if: steps.meta.outputs.tag-exists != 'true' && steps.meta.outputs.npm-exists != 'true'
         run: |
           git config user.name github-actions
           git config user.email github-actions@github.com
-          git tag ${{ needs.release.outputs.tag }}
-          git push origin ${{ needs.release.outputs.tag }}
+          git tag ${{ steps.meta.outputs.tag }}
+          git push origin ${{ steps.meta.outputs.tag }}
 
       - name: Create GitHub release
-        if: needs.release.outputs.tag-exists != 'true'
+        if: steps.meta.outputs.tag-exists != 'true' && steps.meta.outputs.npm-exists != 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ needs.release.outputs.tag }}
+          tag_name: ${{ steps.meta.outputs.tag }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build project
+        if: steps.meta.outputs.npm-exists != 'true'
         run: npm run build
 
       - name: Publish to npm via Trusted Publishing
+        if: steps.meta.outputs.npm-exists != 'true'
         run: npm publish --provenance --access public

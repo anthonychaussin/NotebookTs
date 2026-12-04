@@ -5,7 +5,7 @@
   "description": "HTML viewer for Jupyter .ipynb files with Markdown rendering, code, outputs and folding.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/anthonychaussin/NotebookTs.git"
+    "url": "https://github.com/anthonychaussin/NotebookTs"
   },
   "homepage": "https://github.com/anthonychaussin/NotebookTs/blob/master/README.md",
   "version": "0.1.1",
