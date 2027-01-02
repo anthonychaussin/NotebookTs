@@ -1,10 +1,11 @@
-# Deploy the demo to GitHub Pages, including a freshly built CDN bundle.
+# Deploy the demo to GitHub Pages, including a freshly built CDN bundle,
+# when a GitHub release is published. The github-pages environment must allow
+# deployments from tags (v*).
 name: Deploy static content to Pages
 
 on:
-  push:
-    branches: ["master"]
-  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -17,6 +18,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: ${{ !github.event.release.prerelease }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

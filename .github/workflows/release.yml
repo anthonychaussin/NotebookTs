@@ -1,12 +1,13 @@
+# Publishes to npm when a GitHub release tagged vX.Y.Z is published.
+# The tag sets the package version.
 name: release
 
 on:
-  push:
-    branches: [master]
-  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
-  contents: write
+  contents: read
   id-token: write
 
 jobs:
@@ -14,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
       - name: Checkout code
@@ -64,46 +65,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Resolve version state
+      - name: Set version from release tag
         id: meta
-        run: |
-          VERSION=$(node -e "console.log(require('./package.json').version)")
-          TAG="v$VERSION"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-          if git ls-remote --tags origin "$TAG" | grep -q "$TAG"; then
-            echo "tag-exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag-exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if npm view "notebook-viewer-ts@$VERSION" version >/dev/null 2>&1; then
-            echo "npm-exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "npm-exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Create Git tag
-        if: steps.meta.outputs.tag-exists != 'true' && steps.meta.outputs.npm-exists != 'true'
-        run: |
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git tag ${{ steps.meta.outputs.tag }}
-          git push origin ${{ steps.meta.outputs.tag }}
-
-      - name: Create GitHub release
-        if: steps.meta.outputs.tag-exists != 'true' && steps.meta.outputs.npm-exists != 'true'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#[vV]}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag '$RELEASE_TAG' must look like v1.2.3"
+            exit 1
+          fi
+          if npm view "notebook-viewer-ts@$VERSION" version >/dev/null 2>&1; then
+            echo "::error::notebook-viewer-ts@$VERSION is already published"
+            exit 1
+          fi
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          if [[ "$VERSION" == *-* ]]; then
+            echo "dist-tag=next" >> "$GITHUB_OUTPUT"
+          else
+            echo "dist-tag=latest" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build project
-        if: steps.meta.outputs.npm-exists != 'true'
         run: npm run build
 
       - name: Publish to npm via Trusted Publishing
-        if: steps.meta.outputs.npm-exists != 'true'
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --tag "${{ steps.meta.outputs.dist-tag }}"
